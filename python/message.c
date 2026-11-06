@@ -1836,60 +1836,11 @@ static PyObject* PyUpb_Message_UnknownFields(PyObject* _self, PyObject* arg) {
   return NULL;
 }
 
-static bool PyUpb_AsReadBuffer(PyObject* arg, const char** buf,
-                               Py_ssize_t* size) {
-#if PYUPB_MIN_PY_VERSION_HEX >= 0x030B0000
-  // PyObject_AsReadBuffer is deprecated and may be removed in later versions
-  // of Python.
-  Py_buffer buffer;
-  int err = PyObject_GetBuffer(arg, &buffer, PyBUF_SIMPLE);
-  if (err == 0) {
-    *buf = buffer.buf;
-    *size = buffer.len;
-    // Safe as `arg` is a memoryview and does not release the underlying buffer.
-    PyBuffer_Release(&buffer);
-  }
-#else
-  UPB_IGNORE_DEPRECATION_START
-  int err = PyObject_AsReadBuffer(arg, (const void**)buf, size);
-  UPB_IGNORE_DEPRECATION_STOP
-#endif
-  if (err != 0) {
-    PyErr_Clear();
-    return false;
-  }
-  return true;
-}
-
-static bool PyUpb_GetContiguousBuffer(PyObject* arg, const char** buf,
-                                      Py_ssize_t* size,
-                                      PyObject** mv_contiguous) {
-  if (PyMemoryView_Check(arg)) {
-    bool ok = PyUpb_AsReadBuffer(arg, buf, size);
-    if (!ok) {
-      // PyBUF_READ is defined as 0x100 but not available in limited API.
-      *mv_contiguous = PyMemoryView_GetContiguous(arg, 0x100, 'C');
-      if (!*mv_contiguous) return false;
-      ok = PyUpb_AsReadBuffer(*mv_contiguous, buf, size);
-    }
-    assert(ok);
-    return true;
-  }
-  if (PyByteArray_Check(arg)) {
-    *buf = PyByteArray_AsString(arg);
-    *size = PyByteArray_Size(arg);
-    return true;
-  }
-  return PyBytes_AsStringAndSize(arg, (char**)buf, size) >= 0;
-}
-
 PyObject* PyUpb_Message_MergeFromString(PyObject* _self, PyObject* arg) {
   PyUpb_Message* self = (void*)_self;
   if (!PyUpb_Message_AssureWritable(self)) return NULL;
-  const char* buf;
-  Py_ssize_t size;
-  PyObject* mv_contiguous = NULL;
-  if (!PyUpb_GetContiguousBuffer(arg, &buf, &size, &mv_contiguous)) {
+  Py_buffer data;
+  if (PyObject_GetBuffer(arg, &data, PyBUF_SIMPLE) < 0) {
     return NULL;
   }
   const upb_MessageDef* msgdef = _PyUpb_Message_GetMsgdef(self);
@@ -1900,9 +1851,10 @@ PyObject* PyUpb_Message_MergeFromString(PyObject* _self, PyObject* arg) {
   upb_Arena* arena = PyUpb_Arena_Get(self->arena);
   PyUpb_ModuleState* state = _PyUpb_Message_GetModuleState(self);
   int options = upb_DecodeOptions_MaxDepth(PyUpb_Message_GetMaxDepth(state));
+  Py_ssize_t len = data.len;
   upb_DecodeStatus status =
-      upb_Decode(buf, size, self->ptr.msg, layout, extreg, options, arena);
-  Py_XDECREF(mv_contiguous);
+      upb_Decode(data.buf, len, self->ptr.msg, layout, extreg, options, arena);
+  PyBuffer_Release(&data);
   if (!PyUpb_Message_SyncSubobjs(self)) return NULL;
   if (status != kUpb_DecodeStatus_Ok) {
     if (status == kUpb_DecodeStatus_OutOfMemory) {
@@ -1914,7 +1866,7 @@ PyObject* PyUpb_Message_MergeFromString(PyObject* _self, PyObject* arg) {
     }
     return NULL;
   }
-  return PyLong_FromSsize_t(size);
+  return PyLong_FromSsize_t(len);
 }
 
 static PyObject* PyUpb_Message_ParseFromString(PyObject* self, PyObject* arg) {

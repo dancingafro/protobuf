@@ -1437,9 +1437,19 @@ class MessageTest(unittest.TestCase):
     self.assertIsInstance(m1.optional_string, str)
     self.assertIsInstance(m1.repeated_string[0], str)
 
+    # Also test a sliced memoryview and an array.array buffer across all impls.
+    prefixed = bytearray(b'prefix') + serialized + bytearray(b'suffix')
+    sliced = memoryview(prefixed)[6 : 6 + len(serialized)]
+    m3 = message_module.TestAllTypes.FromString(sliced)
+    self.assertEqual(m3, m2)
+
+    arr = array.array('B', serialized)
+    m4 = message_module.TestAllTypes.FromString(arr)
+    self.assertEqual(m4, m2)
+
   @unittest.skipIf(
-      api_implementation.Type() == 'upb' or sys.version_info < (3, 12),
-      'upb only supports memoryview and 3.12+ needed for buffer protocol',
+      sys.version_info < (3, 12),
+      '3.12+ needed for Python-level buffer protocol (__buffer__)',
   )
   def testMergeFromStringUsingBufferProtocol(self, message_module):
     # A class that implements the buffer protocol and mangles the data when the
