@@ -28,6 +28,7 @@ local function ProtobufProjectSettings()
     cppdialect "C++20"
     staticruntime "on"
     warnings "Off"
+    disablewarnings { "4244", "4267" } -- code generation warnings that warnings "Off" does not cover
     AfroProtobufToolset()
 
     targetdir("%{wks.location}/bin/" .. outputdir .. "/%{prj.name}")
