@@ -224,3 +224,4 @@ MODULE.bazel.lock
 **.vcxproj
 **.vcxproj.filters
 **.vcxproj.user
+*.csproj
